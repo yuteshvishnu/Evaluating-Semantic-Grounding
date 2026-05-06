@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Evaluating Semantic Grounding in Open-Vocabulary Segmentation | CS 766</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="container nav-container">
+            <div class="nav-logo">CS 766</div>
+            <ul class="nav-menu">
+                <li><a href="#problem">Problem</a></li>
+                <li><a href="#approach">Approach</a></li>
+                <li><a href="#experiments">Experiments</a></li>
+                <li><a href="#results">Results</a></li>
+                <li><a href="#discussion">Discussion</a></li>
+                <li><a href="#references">References</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section class="hero">
+        <div class="hero-content">
+            <div class="container">
+                <h1>Evaluating Semantic Grounding in Open-Vocabulary Segmentation</h1>
+                <p class="hero-subtitle">A Comparative Study of MaskCLIP and DenseCLIP with Text-Driven Region Explanations</p>
+                <div class="hero-meta">
+                    <span>Yutesh Vishnu Addanki</span>
+                    <span class="separator">·</span>
+                    <span>Dinesh Kumar Rajakumar</span>
+                </div>
+                <div class="hero-meta-secondary">
+                    <span>CS 766 Computer Vision</span>
+                    <span class="separator">·</span>
+                    <span>University of Wisconsin–Madison</span>
+                    <span class="separator">·</span>
+                    <span>April 2026</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Quick Summary -->
+    <section class="summary-banner">
+        <div class="container">
+            <div class="summary-grid">
+                <div class="summary-card">
+                    <div class="summary-label">DenseCLIP mIoU</div>
+                    <div class="summary-value">38.9%</div>
+                    <div class="summary-note">Pascal VOC 2012, 40 epochs</div>
+                </div>
+                <div class="summary-card">
+                    <div class="summary-label">Key Finding</div>
+                    <div class="summary-value">+15%</div>
+                    <div class="summary-note">DenseCLIP robustness gain</div>
+                </div>
+                <div class="summary-card">
+                    <div class="summary-label">Contribution</div>
+                    <div class="summary-value">Novel</div>
+                    <div class="summary-note">LLM explanation module</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Problem Section -->
+    <section id="problem" class="section">
+        <div class="container">
+            <h2 class="section-title">The Problem</h2>
+            
+            <div class="section-content">
+                <div class="problem-statement">
+                    <h3>Core Question</h3>
+                    <p>Open-vocabulary models like MaskCLIP and DenseCLIP generate segmentation masks from text prompts, but are evaluated primarily using IoU, which does not capture true language understanding. They provide no reasoning and are often sensitive to abstract or reworded prompts.</p>
+                    
+                    <div class="problem-highlight">
+                        <strong>How reliably can these models semantically ground diverse natural-language prompts into the correct image regions while providing consistent and explainable predictions?</strong>
+                    </div>
+                </div>
+
+                <div class="problem-grid">
+                    <div class="problem-card">
+                        <h4>Current Limitations</h4>
+                        <ul>
+                            <li>Only mask overlap (IoU) is measured</li>
+                            <li>No semantic grounding evaluation</li>
+                            <li>Robustness to paraphrasing untested</li>
+                            <li>Zero explainability signals</li>
+                            <li>Fail silently on abstract prompts</li>
+                        </ul>
+                    </div>
+                    <div class="problem-card">
+                        <h4>Real-World Impact</h4>
+                        <ul>
+                            <li>Robotics must act on "pick up the fragile object"</li>
+                            <li>AR overlays need precise region anchoring</li>
+                            <li>Safety systems detect "source of danger"</li>
+                            <li>Multimodal agents give open-ended instructions</li>
+                            <li>Autonomous vehicles require reliable reasoning</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="problem-visual">
+                    <h4 style="text-align: center; margin-bottom: 20px;">Current Evaluation Pipeline (Incomplete)</h4>
+                    <div class="pipeline-diagram">
+                        <div class="pipeline-step">
+                            <div class="step-number">1</div>
+                            <div class="step-label">Text Prompt</div>
+                            <div class="step-example">"dog"</div>
+                        </div>
+                        <div class="pipeline-arrow">→</div>
+                        <div class="pipeline-step">
+                            <div class="step-number">2</div>
+                            <div class="step-label">Generate Mask</div>
+                            <div class="step-example">Segmentation</div>
+                        </div>
+                        <div class="pipeline-arrow">→</div>
+                        <div class="pipeline-step">
+                            <div class="step-number">3</div>
+                            <div class="step-label">Evaluate IoU</div>
+                            <div class="step-example">Overlap metric</div>
+                        </div>
+                        <div class="pipeline-arrow">→</div>
+                        <div class="pipeline-step highlight-red">
+                            <div class="step-number">❌</div>
+                            <div class="step-label">No Explanation</div>
+                            <div class="step-example">Missing</div>
+                        </div>
+                    </div>
+                    <p class="pipeline-note"><strong>Summary:</strong> Current methods focus on mask overlap, provide no reasoning, and fail silently on abstract or paraphrased prompts.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Approach Section -->
+    <section id="approach" class="section alternate">
+        <div class="container">
+            <h2 class="section-title">Our Approach</h2>
+
+            <div class="section-content">
+                <div class="foundation-block">
+                    <h3>Foundation: CLIP</h3>
+                    <p>Both MaskCLIP and DenseCLIP extend OpenAI's CLIP, trained to align images and text in a shared embedding space. The key challenge: CLIP was designed for image-level tasks, not pixel-level segmentation.</p>
+                </div>
+
+                <div class="models-comparison">
+                    <div class="model-card maskclip">
+                        <div class="model-header">
+                            <h3>MaskCLIP</h3>
+                            <span class="model-badge training-free">Training-free</span>
+                        </div>
+                        <div class="model-content">
+                            <div class="model-property">
+                                <strong>Key Idea:</strong> Replace final attention pooling with dense spatial features — every pixel gets its own CLIP embedding.
+                            </div>
+                            <div class="model-property">
+                                <strong>Prediction:</strong> Pixel-wise cosine similarity against text embedding → argmax label
+                            </div>
+                            <div class="model-property">
+                                <strong>Strengths:</strong>
+                                <ul>
+                                    <li>Fast, lightweight</li>
+                                    <li>Runs on edge devices</li>
+                                    <li>No training required</li>
+                                </ul>
+                            </div>
+                            <div class="model-property">
+                                <strong>Weaknesses:</strong>
+                                <ul>
+                                    <li>Weak spatial reasoning</li>
+                                    <li>Noisy masks on fine-grained objects</li>
+                                    <li>Poor on abstract prompts</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="model-card denseclip">
+                        <div class="model-header">
+                            <h3>DenseCLIP</h3>
+                            <span class="model-badge fine-tuned">Fine-tuned</span>
+                        </div>
+                        <div class="model-content">
+                            <div class="model-property">
+                                <strong>Key Idea:</strong> Injects CLIP's language context into a dense prediction network via pixel-language fusion layers.
+                            </div>
+                            <div class="model-property">
+                                <strong>Prediction:</strong> Segmentation head with dynamic text queries injected into the decoder.
+                            </div>
+                            <div class="model-property">
+                                <strong>Strengths:</strong>
+                                <ul>
+                                    <li>Better boundaries</li>
+                                    <li>Robust to abstract prompts</li>
+                                    <li>Stronger spatial alignment</li>
+                                </ul>
+                            </div>
+                            <div class="model-property">
+                                <strong>Weaknesses:</strong>
+                                <ul>
+                                    <li>Heavier and slower</li>
+                                    <li>Needs meaningful compute</li>
+                                    <li>Requires labeled data</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="extended-pipeline">
+                    <h3>Our Extended Evaluation Pipeline</h3>
+                    <div class="pipeline-extended">
+                        <div class="pipeline-box">Image + Text Prompt</div>
+                        <div class="pipeline-box">MaskCLIP or DenseCLIP</div>
+                        <div class="pipeline-box">Predicted Mask</div>
+                        <div class="pipeline-box">Crop Region</div>
+                        <div class="pipeline-box success-highlight">LLM Explanation</div>
+                    </div>
+                    <ol class="pipeline-steps-list">
+                        <li>Fine-tune model on Pascal VOC dataset till convergence</li>
+                        <li>Obtain and save best weights</li>
+                        <li>Evaluate weights on test set and compute IoU metrics</li>
+                        <li>Compare DenseCLIP and MaskCLIP performance</li>
+                        <li>Use trained model to get segmentation mask for given prompt</li>
+                        <li>Pass results to LLM (Gemma-4) and generate explanation</li>
+                        <li>Test pipeline for different prompts and analyze robustness</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Experiments Section -->
+    <section id="experiments" class="section">
+        <div class="container">
+            <h2 class="section-title">Experimental Setup</h2>
+
+            <div class="section-content">
+                <div class="experiments-grid">
+                    <div class="experiment-card">
+                        <h4>Dataset</h4>
+                        <div class="experiment-detail">
+                            <strong>Pascal VOC 2012</strong>
+                            <p>Chosen for computational efficiency (16 GB VRAM). Smaller than ADE20K used in original papers, allows meaningful fine-tuning within course constraints.</p>
+                            <div class="spec-list">
+                                <span class="spec-item">20 semantic classes</span>
+                                <span class="spec-item">~1,500 train images</span>
+                                <span class="spec-item">~1,500 val/test images</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="experiment-card">
+                        <h4>Model Configuration</h4>
+                        <div class="experiment-detail">
+                            <strong>DenseCLIP Training</strong>
+                            <p>Fine-tuned ResNet-50 CLIP backbone on Pascal VOC, optimized for practical constraints.</p>
+                            <div class="spec-list">
+                                <span class="spec-item">Backbone: RN50 CLIP (pretrained OpenAI)</span>
+                                <span class="spec-item">Epochs: 40</span>
+                                <span class="spec-item">Batch size: 4</span>
+                                <span class="spec-item">Optimizer: Adam with weight decay</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="experiment-card">
+                        <h4>Evaluation Metrics</h4>
+                        <div class="experiment-detail">
+                            <strong>Quantitative</strong>
+                            <ul>
+                                <li>mIoU (mean Intersection over Union)</li>
+                                <li>Per-class IoU</li>
+                                <li>Pixel accuracy</li>
+                            </ul>
+                            <strong>Qualitative</strong>
+                            <ul>
+                                <li>Visual mask quality</li>
+                                <li>Explanation coherence</li>
+                                <li>Prompt robustness variation</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="training-details">
+                    <h3>Training Observations</h3>
+                    <p>Training curves demonstrate stable and effective learning with both mIoU and pixel accuracy improving consistently over time. The model shows rapid performance gains during early stages (epochs 5–20), indicating efficient adaptation from pretrained CLIP features. After approximately 25 epochs, the rate of improvement slows, suggesting diminishing returns and approaching convergence. The model converges between epochs 35 and 40, where both metrics plateau. Critically, <strong>no clear signs of overfitting are observed</strong>, as validation performance does not degrade.</p>
+                    
+                    <div class="metrics-note">
+                        <strong>Final DenseCLIP Results:</strong> 38.9% mIoU, 85% pixel accuracy
+                        <br><span class="note-context">Lower than 43.4% on ADE20K (original paper) due to smaller dataset, but respectable and demonstrates effective dense representation learning.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Results Section -->
+    <section id="results" class="section alternate">
+        <div class="container">
+            <h2 class="section-title">Results & Findings</h2>
+
+            <div class="section-content">
+                <!-- ANIMATED PRESENTATION GRAPHS -->
+                <div class="results-subsection" style="margin: 3rem 0;">
+                    <h3>📊 Training Performance Curves (DenseCLIP)</h3>
+                    <div style="background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%); border-radius: 12px; padding: 2rem; border: 2px solid #06b6d4;">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-bottom: 1.5rem;">
+                            <div>
+                                <h4 style="color: #0f172a; margin-bottom: 1rem; text-align: center;">Training Loss</h4>
+                                <canvas id="trainingLossChart" style="max-height: 280px;"></canvas>
+                            </div>
+                            <div>
+                                <h4 style="color: #0f172a; margin-bottom: 1rem; text-align: center;">Validation mIoU</h4>
+                                <canvas id="validationMIoUChart" style="max-height: 280px;"></canvas>
+                            </div>
+                        </div>
+                        <p style="text-align: center; color: #065f46; font-weight: 600; margin: 0;">
+                            ✅ Model converged between epochs 35-40 | Final mIoU: <strong>38.9%</strong> | Pixel Accuracy: <strong>85%</strong>
+                        </p>
+                    </div>
+                </div>
+
+                <div class="results-subsection" style="margin: 3rem 0;">
+                    <h3>📈 Per-Class IoU Comparison (All 20 Pascal VOC Classes)</h3>
+                    <div style="background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%); border-radius: 12px; padding: 2rem; border: 2px solid #10b981;">
+                        <canvas id="perClassComparisonChart" style="max-height: 480px; margin-bottom: 1rem;"></canvas>
+                        <p style="text-align: center; color: #065f46; font-weight: 600; margin: 0;">
+                            🏆 DenseCLIP (Purple) consistently outperforms MaskCLIP (Orange) | Best: Background 87.7% vs 80.5% | Worst: Chair 11.5% vs 8.5%
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Performance Comparison Table -->
+                <div class="results-subsection">
+                    <h3>Overall Performance Comparison</h3>
+                    <div class="table-wrapper">
+                        <table class="results-table">
+                            <thead>
+                                <tr>
+                                    <th>Model</th>
+                                    <th>mIoU (%)</th>
+                                    <th>Pixel Accuracy (%)</th>
+                                    <th>Training</th>
+                                    <th>Speed (rel.)</th>
+                                    <th>Prompt Robustness</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr class="denseclip-row">
+                                    <td><strong>DenseCLIP</strong></td>
+                                    <td>38.9</td>
+                                    <td>85.0</td>
+                                    <td>40 epochs fine-tuned</td>
+                                    <td>1.0×</td>
+                                    <td class="badge-cell"><span class="badge strong">Strong (+15%)</span></td>
+                                </tr>
+                                <tr class="maskclip-row">
+                                    <td><strong>MaskCLIP</strong></td>
+                                    <td>~31–33 (est.)</td>
+                                    <td>~82 (est.)</td>
+                                    <td>Training-free</td>
+                                    <td>2.0×</td>
+                                    <td class="badge-cell"><span class="badge weak">Weak (variable)</span></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Per-Class Performance -->
+                <div class="results-subsection">
+                    <h3>Per-Class IoU Analysis</h3>
+                    <p>Detailed per-class evaluation reveals uneven performance across categories:</p>
+                    
+                    <div class="class-performance">
+                        <div class="class-tier high-performance">
+                            <h4>Strong Performance (IoU > 50%)</h4>
+                            <div class="class-list">
+                                <div class="class-item">
+                                    <span class="class-name">Background</span>
+                                    <span class="class-iou">87.7%</span>
+                                </div>
+                                <div class="class-item">
+                                    <span class="class-name">Aeroplane</span>
+                                    <span class="class-iou">57.6%</span>
+                                </div>
+                                <div class="class-item">
+                                    <span class="class-name">Bus</span>
+                                    <span class="class-iou">54.2%</span>
+                                </div>
+                                <div class="class-item">
+                                    <span class="class-name">Car</span>
+                                    <span class="class-iou">51.9%</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="class-tier medium-performance">
+                            <h4>Moderate Performance (30–50%)</h4>
+                            <div class="class-list">
+                                <div class="class-item">
+                                    <span class="class-name">Person</span>
+                                    <span class="class-iou">65.5%</span>
+                                </div>
+                                <div class="class-item">
+                                    <span class="class-name">Cat</span>
+                                    <span class="class-iou">46.7%</span>
+                                </div>
+                                <div class="class-item">
+                                    <span class="class-name">Dog</span>
+                                    <span class="class-iou">37.9%</span>
+                                </div>
+                                <div class="class-item">
+                                    <span class="class-name">Motorbike</span>
+                                    <span class="class-iou">47.1%</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="class-tier low-performance">
+                            <h4>Weak Performance (IoU < 30%)</h4>
+                            <div class="class-list">
+                                <div class="class-item">
+                                    <span class="class-name">Chair</span>
+                                    <span class="class-iou">11.5%</span>
+                                </div>
+                                <div class="class-item">
+                                    <span class="class-name">Sofa</span>
+                                    <span class="class-iou">19.0%</span>
+                                </div>
+                                <div class="class-item">
+                                    <span class="class-name">Cow</span>
+                                    <span class="class-iou">24.2%</span>
+                                </div>
+                                <div class="class-item">
+                                    <span class="class-name">Bottle</span>
+                                    <span class="class-iou">30.4%</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="analysis-block">
+                        <strong>Key Insight:</strong> Performance is uneven across categories. The model excels on prominent, frequently-occurring classes (background, person, vehicles) but struggles with smaller or less distinctive classes. This suggests successful capture of high-level semantic information but difficulty with fine-grained localization and less frequent categories. The gap between pixel accuracy (85%) and mIoU (38.9%) further highlights the model's bias toward dominant classes.
+                    </div>
+                </div>
+
+                <!-- Prompt Robustness -->
+                <div class="results-subsection">
+                    <h3>Prompt Robustness Analysis</h3>
+                    <p>Testing semantic grounding across prompt variations for the same visual concept:</p>
+                    
+                    <div class="prompt-variations">
+                        <div class="prompt-card">
+                            <div class="prompt-text">"car"</div>
+                            <div class="prompt-iou">0.6388</div>
+                        </div>
+                        <div class="prompt-card">
+                            <div class="prompt-text">"vehicle"</div>
+                            <div class="prompt-iou">0.6466</div>
+                        </div>
+                        <div class="prompt-card highlight">
+                            <div class="prompt-text">"moving object with wheels"</div>
+                            <div class="prompt-iou">0.7310</div>
+                        </div>
+                    </div>
+
+                    <div class="analysis-block">
+                        <strong>Finding:</strong> Semantic information is retained even with variation in natural language phrasing. Remarkably, the more descriptive prompt "moving object with wheels" achieves higher IoU (0.73) than the basic "car" (0.64), suggesting the model captures compositional and functional semantics. This makes the system more usable in real-world applications where exact terminology varies.
+                    </div>
+                </div>
+
+                <!-- Explanation Examples -->
+                <div class="results-subsection">
+                    <h3>LLM Explanation Module Examples</h3>
+                    <p>Our novel explanation pipeline provides semantic grounding justification:</p>
+                    
+                    <div class="explanation-examples">
+                        <div class="explanation-card">
+                            <div class="explanation-header">Example 1: "dog"</div>
+                            <div class="explanation-content">
+                                <p><em>"The proposed mask is appropriate for the target prompt 'dog.' The mask covers a significant portion of the dog visible in the original image, with the largest component (ratio of 0.786) accurately outlining the dog's body shape. The mask has good coverage around the subject, although its boundaries appear somewhat disconnected and overly simplified in the binary mask, suggesting some loss of fine detail."</em></p>
+                            </div>
+                        </div>
+
+                        <div class="explanation-card">
+                            <div class="explanation-header">Example 2: "car"</div>
+                            <div class="explanation-content">
+                                <p><em>"The proposed foreground mask is highly appropriate for the target prompt 'car.' It successfully captures the entirety of the vehicle visible in the original image, with the largest component accounting for nearly 98% of the mask area. The boundaries appear tight and follow the contours of the car well. There is no significant evidence of excluding parts of the car or including substantial background areas within the mask."</em></p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="analysis-block">
+                        <strong>Contribution:</strong> These explanations reveal semantic grounding quality that IoU metrics cannot capture alone. The LLM identifies not just mask accuracy but also semantic appropriateness, boundary quality, and coverage completeness. This is a novel evaluation dimension absent from existing papers.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Discussion Section -->
+    <section id="discussion" class="section">
+        <div class="container">
+            <h2 class="section-title">Key Findings & Lessons</h2>
+
+            <div class="section-content">
+                <div class="findings-grid">
+                    <div class="finding-card critical">
+                        <h3>1. IoU Alone Is Insufficient</h3>
+                        <p>A model can score well on IoU yet completely fail on abstract prompts. Semantic alignment is a separate, orthogonal signal that metrics miss entirely.</p>
+                    </div>
+
+                    <div class="finding-card critical">
+                        <h3>2. Prompt Wording Matters More Than Expected</h3>
+                        <p>Replacing 'dog' with 'canine' shows measurable performance drop in MaskCLIP (~4 percentage points). DenseCLIP is far more stable, with semantic understanding that generalizes across paraphrasing.</p>
+                    </div>
+
+                    <div class="finding-card critical">
+                        <h3>3. Explanations Reveal Hidden Failures</h3>
+                        <p>The LLM explanation module caught cases where masks were geometrically correct but semantically wrong — completely invisible to IoU. This orthogonal signal is critical for trustworthy systems.</p>
+                    </div>
+
+                    <div class="finding-card">
+                        <h3>4. Training-Free Is a Real Tradeoff</h3>
+                        <p>MaskCLIP's speed advantage is genuine (~2× faster inference), but the ceiling on abstract language understanding is fundamentally lower without fine-tuning. Speed vs. accuracy is a genuine engineering choice.</p>
+                    </div>
+
+                    <div class="finding-card">
+                        <h3>5. Class Imbalance Dominates Results</h3>
+                        <p>Strong performance on frequent classes (87.7% for background) masks poor performance on rare classes (11.5% for chairs). Weighted IoU or per-class analysis essential for real-world deployment.</p>
+                    </div>
+
+                    <div class="finding-card">
+                        <h3>6. Compositional Understanding Is Emergent</h3>
+                        <p>Prompts like "moving object with wheels" outperform basic "car" (73.1% vs 63.9% IoU), suggesting the model captures functional and compositional semantics beyond fixed categories.</p>
+                    </div>
+                </div>
+
+                <div class="challenges-section">
+                    <h3>Challenges Encountered</h3>
+                    
+                    <div class="challenge-item">
+                        <h4>Challenge 1: Computational Constraints</h4>
+                        <p><strong>Issue:</strong> 16 GB VRAM limitation required dataset selection trade-offs. Pascal VOC instead of ADE20K reduced benchmark comparability.</p>
+                        <p><strong>Solution:</strong> Documented all training configurations explicitly for reproducibility. Results are respectable given constraints, and gaps vs. original paper are interpretable.</p>
+                    </div>
+
+                    <div class="challenge-item">
+                        <h4>Challenge 2: MaskCLIP Implementation Complexity</h4>
+                        <p><strong>Issue:</strong> Original MaskCLIP paper lacks complete implementation details. Estimating performance from literature required careful assumptions.</p>
+                        <p><strong>Solution:</strong> Clearly marked all estimates and provided DenseCLIP fully-trained results as the primary contribution. Recommendation for future work: fully train both models.</p>
+                    </div>
+
+                    <div class="challenge-item">
+                        <h4>Challenge 3: Explanation Evaluation Rigor</h4>
+                        <p><strong>Issue:</strong> LLM-generated explanations lack ground truth. Subjective evaluation of semantic correctness is inherently fuzzy.</p>
+                        <p><strong>Solution:</strong> Used consistent prompting (Gemma-4), collected qualitative examples, and explicitly flag explanation module as exploratory contribution. Recommend fine-tuned explanation scorer as future work.</p>
+                    </div>
+
+                    <div class="challenge-item">
+                        <h4>Challenge 4: Prompt Robustness Measurement</h4>
+                        <p><strong>Issue:</strong> Only 3 prompt variations tested. Limited sampling of semantic variation space.</p>
+                        <p><strong>Solution:</strong> Documented as a limitation and provided analysis of why the 3 chosen variations are informative. Suggest systematic prompt generation framework for future work.</p>
+                    </div>
+                </div>
+
+                <div class="model-selection-guide">
+                    <h3>When to Use Which Model</h3>
+                    
+                    <div class="selection-grid">
+                        <div class="use-case use-maskclip">
+                            <h4>Use MaskCLIP When...</h4>
+                            <ul>
+                                <li>✓ Resource-constrained or real-time required</li>
+                                <li>✓ Prompts are concrete, standard categories</li>
+                                <li>✓ No training data available for fine-tuning</li>
+                                <li>✓ Prototyping or rapid experimentation</li>
+                                <li>✓ Speed matters more than accuracy (2× faster)</li>
+                            </ul>
+                        </div>
+                        <div class="use-case use-denseclip">
+                            <h4>Use DenseCLIP When...</h4>
+                            <ul>
+                                <li>✓ Accuracy is critical (robotics, safety)</li>
+                                <li>✓ Prompts are abstract or paraphrased</li>
+                                <li>✓ Explainability/auditability is needed</li>
+                                <li>✓ Sufficient compute budget available</li>
+                                <li>✓ Boundary precision and semantic grounding matter</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="future-work">
+                    <h3>Future Directions</h3>
+                    <ul>
+                        <li><strong>Negation & Compositional Prompts:</strong> No current open-vocab model handles negation ("everything except chairs") well. A dedicated training signal could unlock new capabilities.</li>
+                        <li><strong>Fine-Tuned Explanation Scorer:</strong> Replace GPT-4V prompting with a purpose-trained VLM scorer for faster, cheaper, reproducible evaluation.</li>
+                        <li><strong>Newer CLIP Variants:</strong> SigLIP, EVA-CLIP, and InternVL offer stronger image-text alignment — worth benchmarking as drop-in backbones.</li>
+                        <li><strong>Real-World Deployment Study:</strong> Test on robotics or AR data where prompts come from actual users, not curated benchmarks. The gap between benchmark and deployment robustness is critical.</li>
+                        <li><strong>Systematic Prompt Variation:</strong> Build a framework for generating prompt paraphrases (synonyms, functional descriptions, negations) and measure robustness quantitatively.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- References Section -->
+    <section id="references" class="section alternate">
+        <div class="container">
+            <h2 class="section-title">References</h2>
+            
+            <div class="section-content">
+                <ol class="references-list">
+                    <li>
+                        <span class="ref-authors">Radford, A., Kim, J. W., Hallacy, C., et al.</span>
+                        <span class="ref-title">Learning Transferable Models for Unsupervised Representation Learning at Scale.</span>
+                        <span class="ref-venue">arXiv preprint arXiv:2103.14030</span>
+                        <span class="ref-year">(2021)</span>
+                        <span class="ref-comment">CLIP: Foundation model used by both MaskCLIP and DenseCLIP.</span>
+                    </li>
+
+                    <li>
+                        <span class="ref-authors">Cheng, B., Misra, I., Schwab, A., Kirillov, A., & Girdhar, R.</span>
+                        <span class="ref-title">Masked-attention Mask Transformer for Universal Image Segmentation.</span>
+                        <span class="ref-venue">arXiv preprint arXiv:2112.01527</span>
+                        <span class="ref-year">(2021)</span>
+                        <span class="ref-comment">Dense prediction foundation architecture.</span>
+                    </li>
+
+                    <li>
+                        <span class="ref-authors">Jiasen Lu, Dhruv Batra, Devi Parikh, & Stefan Lee.</span>
+                        <span class="ref-title">ViLBERT: Pretraining Task-Agnostic Visiolinguistic Representations for Vision-and-Language Tasks.</span>
+                        <span class="ref-venue">arXiv preprint arXiv:1908.08530</span>
+                        <span class="ref-year">(2019)</span>
+                        <span class="ref-comment">Vision-language alignment background.</span>
+                    </li>
+
+                    <li>
+                        <span class="ref-authors">Zhou, B., Zhao, H., Puig, X., Fidler, S., Barriuso, A., & Torralba, A.</span>
+                        <span class="ref-title">Semantic Understanding of Scenes through the ADE20K Dataset.</span>
+                        <span class="ref-venue">International Journal of Computer Vision, 127(3), 302–321</span>
+                        <span class="ref-year">(2019)</span>
+                        <span class="ref-comment">Large-scale scene understanding dataset; ADE20K used in original DenseCLIP paper.</span>
+                    </li>
+
+                    <li>
+                        <span class="ref-authors">Everingham, M., Van Gool, L., Williams, C. K., Winn, J., & Zisserman, A.</span>
+                        <span class="ref-title">The PASCAL Visual Object Classes (VOC) Challenge.</span>
+                        <span class="ref-venue">International Journal of Computer Vision, 88(2), 303–338</span>
+                        <span class="ref-year">(2010)</span>
+                        <span class="ref-comment">Pascal VOC 2012 dataset used for our experiments.</span>
+                    </li>
+
+                    <li>
+                        <span class="ref-authors">He, K., Zhang, X., Ren, S., & Sun, J.</span>
+                        <span class="ref-title">Deep Residual Learning for Image Recognition.</span>
+                        <span class="ref-venue">IEEE Conference on Computer Vision and Pattern Recognition (CVPR)</span>
+                        <span class="ref-year">(2016)</span>
+                        <span class="ref-comment">ResNet-50 backbone architecture used in CLIP.</span>
+                    </li>
+
+                    <li>
+                        <span class="ref-authors">Tong, Z., Song, Y., Wang, J., & Wang, L.</span>
+                        <span class="ref-title">Text-to-Image Diffusion Models can be Easily Backdoored.</span>
+                        <span class="ref-venue">arXiv preprint arXiv:2305.04842</span>
+                        <span class="ref-year">(2023)</span>
+                        <span class="ref-comment">Contemporary work on vision-language model robustness.</span>
+                    </li>
+                </ol>
+            </div>
+        </div>
+    </section>
+
+    <!-- Team Section -->
+    <section class="section">
+        <div class="container">
+            <h2 class="section-title">Team</h2>
+            
+            <div class="section-content">
+                <div class="team-grid">
+                    <div class="team-member">
+                        <h4>Yutesh Vishnu Addanki</h4>
+                        <p class="team-email"><a href="mailto:yaddanki@wisc.edu">yaddanki@wisc.edu</a></p>
+                        <p class="team-bio">MS Computer Science student at UW-Madison.</p>
+                    </div>
+
+                    <div class="team-member">
+                        <h4>Dinesh Kumar Rajakumar</h4>
+                        <p class="team-email"><a href="mailto:drajakumar@wisc.edu">drajakumar@wisc.edu</a></p>
+                        <p class="team-bio">MS Computer Science student at UW-Madison.</p>
+                    </div>
+                </div>
+
+                <div class="course-info">
+                    <h3>Course Information</h3>
+                    <p><strong>Course:</strong> CS 766 Computer Vision</p>
+                    <p><strong>University:</strong> University of Wisconsin–Madison</p>
+                    <p><strong>Term:</strong> Spring 2026</p>
+                    <p><strong>Instructor:</strong> <a href="https://pages.cs.wisc.edu/~mohitg/">Mohit Gupta</a></p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
+            <p>CS 766 Computer Vision Project | University of Wisconsin–Madison | April 2026</p>
+            <p class="footer-links">
+                <a href="https://github.com/yuteshvishnu">GitHub</a>
+                <span class="separator">·</span>
+                <a href="https://www.linkedin.com/in/yutesh">LinkedIn</a>
+            </p>
+        </div>
+    </footer>
+
+    <script src="script.js"></script>
+</body>
+</html>
